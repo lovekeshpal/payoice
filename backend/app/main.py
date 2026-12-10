@@ -1,8 +1,11 @@
 from fastapi import FastAPI
 
-app = FastAPI(title="Payoice API")
+from app.core.config import get_settings
+
+settings = get_settings()
+app = FastAPI(title=settings.app_name)
+
 
 @app.get("/health")
 async def health() -> dict[str, str]:
-    return {"status": "ok"}
-
+    return {"status": "ok", "environment": settings.environment}
