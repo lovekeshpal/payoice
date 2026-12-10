@@ -10,8 +10,10 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 
 COPY app ./app
+COPY alembic.ini ./
+COPY migrations ./migrations
 
 ENV PATH="/app/.venv/bin:$PATH"
 
 EXPOSE 8000
-CMD ["fastapi", "run", "app/main.py", "--port", "8000"]
+CMD ["sh", "-c", "alembic upgrade head && fastapi run app/main.py --port 8000"]
