@@ -8,7 +8,7 @@ from sqlalchemy.pool import NullPool
 
 TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL",
-    "postgresql+asyncpg://payoice:payoice@localhost:5432/payoice_test",
+    "postgresql+asyncpg://payoice:payoice@localhost:5433/payoice_test",
 )
 
 # Ensure app.core.config.get_settings() can initialize even without a local .env file.

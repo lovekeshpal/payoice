@@ -24,7 +24,7 @@ async def list_clients(
     """List clients with pagination and optional case-insensitive name search."""
     stmt = select(Client).order_by(Client.id)
     if q:
-        stmt = stmt.where(func.lower(Client.name).contains(q.lower()))
+        stmt = stmt.where(func.lower(Client.name).contains(q.lower(), autoescape=True))
     stmt = stmt.limit(limit).offset(offset)
     result = await session.scalars(stmt)
     return list(result.all())

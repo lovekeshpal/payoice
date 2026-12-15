@@ -52,6 +52,16 @@ async def test_list_clients_pagination_and_search(client: AsyncClient) -> None:
     assert invalid_limit.status_code == 422
 
 
+async def test_list_clients_search_escapes_wildcards(client: AsyncClient) -> None:
+    for name in ["50% Studio", "500 Studio", "50_Studio"]:
+        res = await client.post("/clients", json={"name": name})
+        assert res.status_code == 201
+
+    search = await client.get("/clients", params={"q": "50%"})
+    assert search.status_code == 200
+    assert [item["name"] for item in search.json()] == ["50% Studio"]
+
+
 async def test_get_client_200_and_404(client: AsyncClient) -> None:
     created = await client.post("/clients", json={"name": "Studio Nine"})
     client_id = created.json()["id"]

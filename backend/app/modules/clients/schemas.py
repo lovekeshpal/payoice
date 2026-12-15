@@ -37,5 +37,3 @@ class ClientRead(BaseModel):
     email: EmailStr | None
     created_at: datetime
     updated_at: datetime
-
-    updated_at: datetime
