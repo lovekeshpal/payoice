@@ -1,4 +1,8 @@
+import pytest
 from httpx import AsyncClient
+from pydantic import ValidationError
+
+from app.core.config import Settings
 
 
 async def test_signup_201_duplicate_409_and_weak_password_422(client: AsyncClient) -> None:
@@ -107,11 +111,19 @@ async def test_refresh_rotates_and_rejects_old_token(client: AsyncClient) -> Non
     assert new_refresh != old_refresh
     assert "access_token" in rotated_res.json()
 
+    second_res = await client.post("/auth/refresh", cookies={"refresh_token": new_refresh})
+    assert second_res.status_code == 200
+    newest_refresh = second_res.cookies["refresh_token"]
+
+    # Replaying an already-revoked token must fail AND revoke all active tokens for that user.
     replay_res = await client.post("/auth/refresh", cookies={"refresh_token": old_refresh})
     assert replay_res.status_code == 401
 
-    second_res = await client.post("/auth/refresh", cookies={"refresh_token": new_refresh})
-    assert second_res.status_code == 200
+    newest_after_reuse = await client.post(
+        "/auth/refresh",
+        cookies={"refresh_token": newest_refresh},
+    )
+    assert newest_after_reuse.status_code == 401
 
 
 async def test_logout_revokes_refresh_token(client: AsyncClient) -> None:
@@ -131,3 +143,12 @@ async def test_logout_revokes_refresh_token(client: AsyncClient) -> None:
 
     after_logout = await client.post("/auth/refresh", cookies={"refresh_token": refresh_token})
     assert after_logout.status_code == 401
+
+
+def test_short_jwt_secret_raises_validation_error() -> None:
+    with pytest.raises(ValidationError, match="jwt_secret must be at least 32 characters"):
+        Settings(
+            database_url="postgresql+asyncpg://payoice:payoice@localhost:5433/payoice",
+            jwt_secret="too-short",
+            _env_file=None,
+        )

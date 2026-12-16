@@ -13,7 +13,7 @@ TEST_DATABASE_URL = os.environ.get(
 
 # Ensure app.core.config.get_settings() can initialize even without a local .env file.
 os.environ.setdefault("DATABASE_URL", TEST_DATABASE_URL)
-os.environ.setdefault("JWT_SECRET", "test-secret")
+os.environ.setdefault("JWT_SECRET", "test-only-insecure-secret-key-at-least-32-chars")
 
 import app.modules.clients.models
 from app.core.db import Base, get_session

@@ -1,6 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -13,6 +14,9 @@ from app.modules.auth.security import (
     hash_refresh_token,
     verify_password,
 )
+
+# Pre-computed once at import so unknown-email logins still pay Argon2 verification cost.
+_DUMMY_PASSWORD_HASH = hash_password("dummy-password-for-timing-safety")
 
 
 class EmailAlreadyExistsError(Exception):
@@ -47,23 +51,30 @@ async def signup(
     if existing is not None:
         raise EmailAlreadyExistsError
 
-    business = Business(name=payload.business_name.strip())
-    session.add(business)
-    await session.flush()
+    try:
+        business = Business(name=payload.business_name.strip())
+        session.add(business)
+        await session.flush()
 
-    user = User(
-        business_id=business.id,
-        email=normalized_email,
-        password_hash=hash_password(payload.password),
-        full_name=payload.full_name.strip(),
-        role="owner",
-    )
-    session.add(user)
-    await session.flush()
+        user = User(
+            business_id=business.id,
+            email=normalized_email,
+            password_hash=hash_password(payload.password),
+            full_name=payload.full_name.strip(),
+            role="owner",
+        )
+        session.add(user)
+        await session.flush()
 
-    access_token = create_access_token(user.id, user.business_id)
-    raw_refresh = await _create_refresh_token_record(session, user.id)
-    await session.commit()
+        access_token = create_access_token(user.id, user.business_id)
+        raw_refresh = await _create_refresh_token_record(session, user.id)
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        if "uq_users_email" in str(exc) or "users_email_key" in str(exc):
+            raise EmailAlreadyExistsError from exc
+        raise
+
     await session.refresh(user)
     return user, access_token, raw_refresh
 
@@ -76,7 +87,10 @@ async def authenticate_user(
     """Validate credentials and return the user, or None on failure."""
     normalized_email = email.strip().lower()
     user = await session.scalar(select(User).where(User.email == normalized_email))
-    if user is None or not verify_password(password, user.password_hash):
+    if user is None:
+        verify_password(password, _DUMMY_PASSWORD_HASH)
+        return None
+    if not verify_password(password, user.password_hash):
         return None
     return user
 
@@ -96,17 +110,29 @@ async def rotate_refresh_token(
     session: AsyncSession,
     raw_token: str,
 ) -> tuple[str, str] | None:
-    """Validate and rotate a refresh token; return None if invalid, revoked, or expired."""
+    """Validate and rotate a refresh token; revoke all user tokens on reuse."""
     token_hash = hash_refresh_token(raw_token)
     token_row = await session.scalar(
         select(RefreshToken).where(RefreshToken.token_hash == token_hash)
     )
     now = datetime.now(UTC)
-    if (
-        token_row is None
-        or token_row.revoked_at is not None
-        or token_row.expires_at <= now
-    ):
+    if token_row is None:
+        return None
+
+    if token_row.revoked_at is not None:
+        # Token reuse detected: revoke every active refresh token for this user.
+        await session.execute(
+            update(RefreshToken)
+            .where(
+                RefreshToken.user_id == token_row.user_id,
+                RefreshToken.revoked_at.is_(None),
+            )
+            .values(revoked_at=now)
+        )
+        await session.commit()
+        return None
+
+    if token_row.expires_at <= now:
         return None
 
     user = await session.get(User, token_row.user_id)
