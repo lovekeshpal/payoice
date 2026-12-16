@@ -3,6 +3,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.clients.models import Client
 from app.modules.clients.schemas import ClientCreate, ClientUpdate
+from app.modules.invoices.models import Invoice
+
+
+class ClientHasInvoicesError(Exception):
+    """Raised when attempting to delete a client that has existing invoices."""
 
 
 async def create_client(
@@ -70,10 +75,16 @@ async def delete_client(
     business_id: int,
     client_id: int,
 ) -> bool:
-    """Delete a business's client; return True if deleted, False if missing."""
+    """Delete a business's client; raise ClientHasInvoicesError if invoices exist."""
     client = await get_client(session, business_id, client_id)
     if client is None:
         return False
+
+    has_invoice = await session.scalar(
+        select(Invoice.id).where(Invoice.client_id == client_id).limit(1)
+    )
+    if has_invoice is not None:
+        raise ClientHasInvoicesError
 
     await session.delete(client)
     await session.commit()
