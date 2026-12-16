@@ -152,3 +152,41 @@ def test_short_jwt_secret_raises_validation_error() -> None:
             jwt_secret="too-short",
             _env_file=None,
         )
+
+
+async def test_auth_rate_limiting_returns_429(client: AsyncClient) -> None:
+    for i in range(5):
+        res = await client.post(
+            "/auth/signup",
+            json={
+                "business_name": f"Rate Biz {i}",
+                "full_name": "Rate User",
+                "email": f"rate{i}@example.com",
+                "password": "password123",
+            },
+        )
+        assert res.status_code == 201
+
+    sixth_signup = await client.post(
+        "/auth/signup",
+        json={
+            "business_name": "Rate Biz 6",
+            "full_name": "Rate User",
+            "email": "rate6@example.com",
+            "password": "password123",
+        },
+    )
+    assert sixth_signup.status_code == 429
+
+    for _ in range(5):
+        login_res = await client.post(
+            "/auth/login",
+            data={"username": "rate0@example.com", "password": "wrongpassword"},
+        )
+        assert login_res.status_code == 401
+
+    sixth_login = await client.post(
+        "/auth/login",
+        data={"username": "rate0@example.com", "password": "wrongpassword"},
+    )
+    assert sixth_login.status_code == 429

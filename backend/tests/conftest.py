@@ -18,6 +18,14 @@ os.environ.setdefault("JWT_SECRET", "test-only-insecure-secret-key-at-least-32-c
 import app.modules.clients.models
 from app.core.db import Base, get_session
 from app.main import app
+from app.modules.auth.router import login_rate_limiter, signup_rate_limiter
+
+
+@pytest_asyncio.fixture(autouse=True)
+def _reset_rate_limiters() -> None:
+    """Reset in-memory auth rate limiters before each test."""
+    signup_rate_limiter.reset()
+    login_rate_limiter.reset()
 
 
 @pytest_asyncio.fixture(scope="session")

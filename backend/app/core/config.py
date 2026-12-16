@@ -1,8 +1,31 @@
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def normalize_asyncpg_url(url: str) -> str:
+    """Normalize a Postgres URL (e.g. Neon) for SQLAlchemy + asyncpg."""
+    parts = urlsplit(url)
+    scheme = "postgresql+asyncpg" if parts.scheme in {"postgres", "postgresql"} else parts.scheme
+
+    params: list[tuple[str, str]] = []
+    seen_ssl = False
+    for key, value in parse_qsl(parts.query, keep_blank_values=True):
+        if key == "channel_binding":
+            continue
+        if key == "sslmode" and value == "require":
+            if not seen_ssl:
+                params.append(("ssl", "require"))
+                seen_ssl = True
+            continue
+        if key == "ssl":
+            seen_ssl = True
+        params.append((key, value))
+
+    return urlunsplit((scheme, parts.netloc, parts.path, urlencode(params), parts.fragment))
 
 
 class Settings(BaseSettings):
@@ -24,6 +47,11 @@ class Settings(BaseSettings):
     refresh_token_days: int = 7
     cookie_secure: bool = False
     cors_origins: list[str] = ["http://localhost:4200"]
+
+    @field_validator("database_url")
+    @classmethod
+    def normalize_database_url(cls, value: str) -> str:
+        return normalize_asyncpg_url(value)
 
     @field_validator("jwt_secret")
     @classmethod
