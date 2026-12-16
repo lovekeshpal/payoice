@@ -16,4 +16,4 @@ COPY migrations ./migrations
 ENV PATH="/app/.venv/bin:$PATH"
 
 EXPOSE 8000
-CMD ["sh", "-c", "alembic upgrade head && fastapi run app/main.py --port 8000"]
+CMD ["sh", "-c", "alembic upgrade head && fastapi run app/main.py --port \"${PORT:-8000}\" --proxy-headers --forwarded-allow-ips \"*\""]

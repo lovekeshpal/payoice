@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.db import get_session
+from app.core.rate_limit import SlidingWindowRateLimiter
 from app.modules.auth import service
 from app.modules.auth.dependencies import CurrentUser
 from app.modules.auth.schemas import SignupRequest, TokenResponse, UserRead
@@ -14,6 +15,9 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 REFRESH_COOKIE_NAME = "refresh_token"
+
+signup_rate_limiter = SlidingWindowRateLimiter(max_requests=5, window_seconds=60)
+login_rate_limiter = SlidingWindowRateLimiter(max_requests=5, window_seconds=60)
 
 
 def _set_refresh_cookie(response: Response, raw_refresh: str) -> None:
@@ -40,7 +44,11 @@ def _clear_refresh_cookie(response: Response) -> None:
     )
 
 
-@router.post("/signup", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/signup",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(signup_rate_limiter)],
+)
 async def signup(
     payload: SignupRequest,
     response: Response,
@@ -58,7 +66,7 @@ async def signup(
     return TokenResponse(access_token=access_token)
 
 
-@router.post("/login")
+@router.post("/login", dependencies=[Depends(login_rate_limiter)])
 async def login(
     form_data: Annotated[OAuth2PasswordRequestForm, Depends()],
     response: Response,
