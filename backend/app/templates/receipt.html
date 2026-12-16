@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Receipt {{ payment.receipt_number }}</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 18mm;
+    }
+    body {
+      font-family: "DejaVu Sans", "Noto Sans", sans-serif;
+      font-size: 11px;
+      line-height: 1.45;
+      color: #1f2937;
+      margin: 0;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      border-bottom: 2px solid #111827;
+      padding-bottom: 12px;
+      margin-bottom: 18px;
+    }
+    .biz-name {
+      font-size: 18px;
+      font-weight: 700;
+      color: #111827;
+      margin: 0 0 4px 0;
+    }
+    .muted {
+      color: #4b5563;
+      margin: 2px 0;
+    }
+    .doc-title {
+      text-align: right;
+    }
+    .doc-title h1 {
+      font-size: 20px;
+      margin: 0 0 4px 0;
+      color: #111827;
+      letter-spacing: 0.5px;
+    }
+    .section {
+      margin-bottom: 18px;
+    }
+    .section-label {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: #6b7280;
+      margin-bottom: 4px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 12px;
+    }
+    td {
+      padding: 8px;
+      border-bottom: 1px solid #e5e7eb;
+    }
+    .label {
+      color: #4b5563;
+      width: 45%;
+    }
+    .val {
+      text-align: right;
+      font-weight: 600;
+    }
+    .highlight td {
+      font-size: 14px;
+      font-weight: 700;
+      border-top: 2px solid #111827;
+      border-bottom: 2px solid #111827;
+      color: #111827;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <p class="biz-name">{{ business.name }}</p>
+      {% if business.address %}<p class="muted">{{ business.address }}</p>{% endif %}
+      {% if business.phone %}<p class="muted">Phone: {{ business.phone }}</p>{% endif %}
+      {% if business.email %}<p class="muted">Email: {{ business.email }}</p>{% endif %}
+      {% if business.gstin %}<p class="muted">GSTIN: {{ business.gstin }}</p>{% endif %}
+      {% if business.upi_id %}<p class="muted">UPI: {{ business.upi_id }}</p>{% endif %}
+    </div>
+    <div class="doc-title">
+      <h1>PAYMENT RECEIPT</h1>
+      <p class="muted"><strong>{{ payment.receipt_number }}</strong></p>
+      <p class="muted">Date: {{ payment.paid_on }}</p>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-label">Received From</div>
+    <div><strong>{{ client.name }}</strong></div>
+    {% if client.phone %}<div class="muted">Phone: {{ client.phone }}</div>{% endif %}
+    {% if client.email %}<div class="muted">Email: {{ client.email }}</div>{% endif %}
+  </div>
+
+  <table>
+    <tr>
+      <td class="label">Receipt Number</td>
+      <td class="val">{{ payment.receipt_number }}</td>
+    </tr>
+    <tr>
+      <td class="label">Payment Date</td>
+      <td class="val">{{ payment.paid_on }}</td>
+    </tr>
+    <tr>
+      <td class="label">Payment Method</td>
+      <td class="val">{{ payment.method | replace("_", " ") | upper }}</td>
+    </tr>
+    {% if payment.reference %}
+    <tr>
+      <td class="label">Reference</td>
+      <td class="val">{{ payment.reference }}</td>
+    </tr>
+    {% endif %}
+    <tr>
+      <td class="label">Against Invoice</td>
+      <td class="val">{{ invoice.number }}</td>
+    </tr>
+    <tr class="highlight">
+      <td class="label">Amount Received</td>
+      <td class="val">{{ payment.amount_paise | inr }}</td>
+    </tr>
+    <tr>
+      <td class="label">Remaining Invoice Balance</td>
+      <td class="val">{{ remaining_balance_paise | inr }}</td>
+    </tr>
+  </table>
+</body>
+</html>

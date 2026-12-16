@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
+from app.core.share import ShareLinkRead
 from app.modules.auth.dependencies import CurrentUser
 from app.modules.payments import service
 from app.modules.payments.schemas import PaymentCreate, PaymentRead
@@ -81,5 +82,54 @@ async def delete_payment(
 ) -> Response:
     deleted = await service.delete_payment(session, current_user.business_id, payment_id)
     if not deleted:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Payment not found")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/payments/{payment_id}/pdf")
+async def get_payment_pdf(
+    payment_id: int,
+    current_user: CurrentUser,
+    session: SessionDep,
+) -> Response:
+    result = await service.render_payment_pdf(session, current_user.business_id, payment_id)
+    if result is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Payment not found")
+    receipt_number, pdf_bytes = result
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="{receipt_number}.pdf"'},
+    )
+
+
+@router.post("/payments/{payment_id}/share")
+async def share_payment(
+    payment_id: int,
+    current_user: CurrentUser,
+    session: SessionDep,
+) -> ShareLinkRead:
+    links = await service.create_or_get_payment_share_link(
+        session,
+        current_user.business_id,
+        payment_id,
+    )
+    if links is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Payment not found")
+    return links
+
+
+@router.delete("/payments/{payment_id}/share", status_code=status.HTTP_204_NO_CONTENT)
+async def revoke_payment_share(
+    payment_id: int,
+    current_user: CurrentUser,
+    session: SessionDep,
+) -> Response:
+    revoked = await service.revoke_payment_share_link(
+        session,
+        current_user.business_id,
+        payment_id,
+    )
+    if not revoked:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Payment not found")
     return Response(status_code=status.HTTP_204_NO_CONTENT)

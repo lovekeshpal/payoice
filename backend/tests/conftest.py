@@ -19,13 +19,15 @@ import app.modules.clients.models
 from app.core.db import Base, get_session
 from app.main import app
 from app.modules.auth.router import login_rate_limiter, signup_rate_limiter
+from app.modules.share.router import public_share_rate_limiter
 
 
 @pytest_asyncio.fixture(autouse=True)
 def _reset_rate_limiters() -> None:
-    """Reset in-memory auth rate limiters before each test."""
+    """Reset in-memory rate limiters before each test."""
     signup_rate_limiter.reset()
     login_rate_limiter.reset()
+    public_share_rate_limiter.reset()
 
 
 @pytest_asyncio.fixture(scope="session")

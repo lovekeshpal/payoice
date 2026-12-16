@@ -47,6 +47,7 @@ class Settings(BaseSettings):
     refresh_token_days: int = 7
     cookie_secure: bool = False
     cors_origins: list[str] = ["http://localhost:4200"]
+    public_base_url: str = "http://localhost:8000"
 
     @field_validator("database_url")
     @classmethod

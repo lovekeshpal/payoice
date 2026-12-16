@@ -1,9 +1,15 @@
+import secrets
+
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.config import get_settings
 from app.core.counters import allocate_next_number
 from app.core.money import compute_invoice_totals_paise, compute_line_total_paise
+from app.core.pdf import render_pdf
+from app.core.share import ShareLinkRead, build_share_links
+from app.modules.auth.models import Business
 from app.modules.clients.models import Client
 from app.modules.invoices.models import Invoice, InvoiceItem
 from app.modules.invoices.schemas import (
@@ -241,3 +247,105 @@ async def void_invoice(
     reloaded = await _get_invoice_with_items(session, business_id, invoice.id)
     assert reloaded is not None
     return _to_detail_read(reloaded, amount_paid_paise=0)
+
+
+async def _render_invoice_pdf_bytes(
+    session: AsyncSession,
+    invoice: Invoice,
+) -> tuple[str, bytes]:
+    business = await session.get(Business, invoice.business_id)
+    client = await session.get(Client, invoice.client_id)
+    amount_paid = await session.scalar(
+        select(func.coalesce(func.sum(Payment.amount_paise), 0)).where(
+            Payment.invoice_id == invoice.id,
+            Payment.business_id == invoice.business_id,
+        )
+    )
+    detail = _to_detail_read(invoice, int(amount_paid or 0))
+    pdf_bytes = render_pdf(
+        "invoice.html",
+        {
+            "business": business,
+            "client": client,
+            "invoice": detail,
+        },
+    )
+    return invoice.number, pdf_bytes
+
+
+async def render_invoice_pdf(
+    session: AsyncSession,
+    business_id: int,
+    invoice_id: int,
+) -> tuple[str, bytes] | None:
+    """Render an invoice PDF for the authenticated business."""
+    invoice = await _get_invoice_with_items(session, business_id, invoice_id)
+    if invoice is None:
+        return None
+    return await _render_invoice_pdf_bytes(session, invoice)
+
+
+async def render_invoice_pdf_by_token(
+    session: AsyncSession,
+    token: str,
+) -> tuple[str, bytes] | None:
+    """Render an invoice PDF by public share token (404 if missing or void)."""
+    invoice = await session.scalar(
+        select(Invoice)
+        .options(selectinload(Invoice.items))
+        .where(Invoice.share_token == token, Invoice.status != "void")
+    )
+    if invoice is None:
+        return None
+    return await _render_invoice_pdf_bytes(session, invoice)
+
+
+async def create_or_get_invoice_share_link(
+    session: AsyncSession,
+    business_id: int,
+    invoice_id: int,
+) -> ShareLinkRead | None:
+    """Generate (or reuse) a public share token and WhatsApp URL for an invoice."""
+    invoice = await session.scalar(
+        select(Invoice).where(Invoice.id == invoice_id, Invoice.business_id == business_id)
+    )
+    if invoice is None:
+        return None
+    if invoice.status == "void":
+        raise InvoiceLockedError("Cannot share a void invoice")
+
+    if invoice.share_token is None:
+        invoice.share_token = secrets.token_urlsafe(24)
+        await session.commit()
+        await session.refresh(invoice)
+
+    business = await session.get(Business, business_id)
+    client = await session.get(Client, invoice.client_id)
+    assert business is not None and client is not None
+
+    return build_share_links(
+        public_base_url=get_settings().public_base_url,
+        path_prefix="/s/i",
+        token=invoice.share_token,
+        client_phone=client.phone,
+        business_name=business.name,
+        doc_label="invoice",
+        doc_number=invoice.number,
+        amount_paise=invoice.total_paise,
+    )
+
+
+async def revoke_invoice_share_link(
+    session: AsyncSession,
+    business_id: int,
+    invoice_id: int,
+) -> bool:
+    """Revoke an invoice's public share token."""
+    invoice = await session.scalar(
+        select(Invoice).where(Invoice.id == invoice_id, Invoice.business_id == business_id)
+    )
+    if invoice is None:
+        return False
+    invoice.share_token = None
+    await session.commit()
+    return True

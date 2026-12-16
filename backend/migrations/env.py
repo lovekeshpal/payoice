@@ -7,12 +7,9 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 import app.core.counters
-import app.core.counters  # noqa: F401
 import app.modules.auth.models
 import app.modules.clients.models
 import app.modules.invoices.models
-import app.modules.payments.models  # noqa: F401
-import app.modules.invoices.models  # noqa: F401
 import app.modules.payments.models  # noqa: F401
 from app.core.config import get_settings
 from app.core.db import Base

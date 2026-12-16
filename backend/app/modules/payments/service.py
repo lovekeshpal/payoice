@@ -1,7 +1,14 @@
+import secrets
+
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.counters import allocate_next_number
+from app.core.pdf import render_pdf
+from app.core.share import ShareLinkRead, build_share_links
+from app.modules.auth.models import Business
+from app.modules.clients.models import Client
 from app.modules.invoices.models import Invoice
 from app.modules.payments.models import Payment
 from app.modules.payments.schemas import PaymentCreate
@@ -102,5 +109,102 @@ async def delete_payment(
         return False
 
     await session.delete(payment)
+    await session.commit()
+    return True
+
+
+async def _render_payment_pdf_bytes(
+    session: AsyncSession,
+    payment: Payment,
+) -> tuple[str, bytes]:
+    business = await session.get(Business, payment.business_id)
+    client = await session.get(Client, payment.client_id)
+    invoice = await session.get(Invoice, payment.invoice_id)
+    assert invoice is not None
+
+    total_paid = await session.scalar(
+        select(func.coalesce(func.sum(Payment.amount_paise), 0)).where(
+            Payment.invoice_id == invoice.id,
+            Payment.business_id == payment.business_id,
+        )
+    )
+    remaining_balance_paise = invoice.total_paise - int(total_paid or 0)
+    pdf_bytes = render_pdf(
+        "receipt.html",
+        {
+            "business": business,
+            "client": client,
+            "invoice": invoice,
+            "payment": payment,
+            "remaining_balance_paise": remaining_balance_paise,
+        },
+    )
+    return payment.receipt_number, pdf_bytes
+
+
+async def render_payment_pdf(
+    session: AsyncSession,
+    business_id: int,
+    payment_id: int,
+) -> tuple[str, bytes] | None:
+    """Render a receipt PDF for the authenticated business."""
+    payment = await get_payment(session, business_id, payment_id)
+    if payment is None:
+        return None
+    return await _render_payment_pdf_bytes(session, payment)
+
+
+async def render_payment_pdf_by_token(
+    session: AsyncSession,
+    token: str,
+) -> tuple[str, bytes] | None:
+    """Render a receipt PDF by public share token."""
+    payment = await session.scalar(select(Payment).where(Payment.share_token == token))
+    if payment is None:
+        return None
+    return await _render_payment_pdf_bytes(session, payment)
+
+
+async def create_or_get_payment_share_link(
+    session: AsyncSession,
+    business_id: int,
+    payment_id: int,
+) -> ShareLinkRead | None:
+    """Generate (or reuse) a public share token and WhatsApp URL for a payment receipt."""
+    payment = await get_payment(session, business_id, payment_id)
+    if payment is None:
+        return None
+
+    if payment.share_token is None:
+        payment.share_token = secrets.token_urlsafe(24)
+        await session.commit()
+        await session.refresh(payment)
+
+    business = await session.get(Business, business_id)
+    client = await session.get(Client, payment.client_id)
+    assert business is not None and client is not None
+
+    return build_share_links(
+        public_base_url=get_settings().public_base_url,
+        path_prefix="/s/r",
+        token=payment.share_token,
+        client_phone=client.phone,
+        business_name=business.name,
+        doc_label="payment receipt",
+        doc_number=payment.receipt_number,
+        amount_paise=payment.amount_paise,
+    )
+
+
+async def revoke_payment_share_link(
+    session: AsyncSession,
+    business_id: int,
+    payment_id: int,
+) -> bool:
+    """Revoke a payment receipt's public share token."""
+    payment = await get_payment(session, business_id, payment_id)
+    if payment is None:
+        return False
+    payment.share_token = None
     await session.commit()
     return True

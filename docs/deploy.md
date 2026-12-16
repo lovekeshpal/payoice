@@ -11,6 +11,7 @@ The backend builds from `backend/Dockerfile`, runs `alembic upgrade head` on sta
 | `ENVIRONMENT` | Runtime environment: `staging` or `production`. In `production`, `/docs`, `/redoc`, and `/openapi.json` are disabled; `staging` keeps them enabled. |
 | `COOKIE_SECURE` | Set to `true` on Render (HTTPS) so the `refresh_token` cookie is only sent over encrypted connections. |
 | `CORS_ORIGINS` | JSON array of allowed frontend origin URLs (for example, `["https://staging.example.com"]`). |
+| `PUBLIC_BASE_URL` | Public base URL of this API service (for example, `https://api-staging.example.com`), used to build public invoice/receipt share links. |
 
 ## Optional & Platform Environment Variables
 
