@@ -72,7 +72,13 @@ async def delete_client(
     current_user: CurrentUser,
     session: SessionDep,
 ) -> Response:
-    deleted = await service.delete_client(session, current_user.business_id, client_id)
+    try:
+        deleted = await service.delete_client(session, current_user.business_id, client_id)
+    except service.ClientHasInvoicesError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot delete client with existing invoices",
+        ) from exc
     if not deleted:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Client not found")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
