@@ -49,7 +49,8 @@ async def allocate_next_number(
         )
         .with_for_update()
     )
-    assert counter is not None
+    if counter is None:
+        raise RuntimeError(f"Counter row missing for business_id={business_id}, kind={kind}")
 
     allocated = counter.next_value
     counter.next_value = allocated + 1

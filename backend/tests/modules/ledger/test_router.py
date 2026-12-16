@@ -1,6 +1,9 @@
 from datetime import UTC, datetime
 
 from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.modules.ledger.service import get_business_summary
 
 
 async def _signup(client: AsyncClient, email: str, biz: str = "Ledger Biz") -> dict[str, str]:
@@ -155,3 +158,45 @@ async def test_ledger_and_summary_tenant_isolation(client: AsyncClient) -> None:
     assert summary_a["total_outstanding_paise"] == 0
     assert summary_a["clients_with_balance_count"] == 0
     assert summary_a["top_clients"] == []
+
+
+async def test_summary_month_boundary_uses_asia_kolkata(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await _signup(client, "tz@example.com", "TZ Biz")
+    me = (await client.get("/auth/me", headers=headers)).json()
+    business_id = int(me["business_id"])
+
+    cid = (await client.post("/clients", json={"name": "TZ Client"}, headers=headers)).json()["id"]
+    inv = (
+        await client.post(
+            "/invoices",
+            json={
+                "client_id": cid,
+                "issue_date": "2026-11-30",
+                "items": [{"description": "Work", "quantity": "1", "unit_price_paise": 1000}],
+            },
+            headers=headers,
+        )
+    ).json()
+
+    await client.post(
+        f"/invoices/{inv['id']}/payments",
+        json={"amount_paise": 300, "paid_on": "2026-11-30", "method": "cash"},
+        headers=headers,
+    )
+    await client.post(
+        f"/invoices/{inv['id']}/payments",
+        json={"amount_paise": 400, "paid_on": "2026-12-01", "method": "upi"},
+        headers=headers,
+    )
+
+    # 2026-11-30T19:00:00Z is 2026-12-01 00:30:00 IST (already December in Asia/Kolkata).
+    summary = await get_business_summary(
+        db_session,
+        business_id,
+        now_utc=datetime(2026, 11, 30, 19, 0, tzinfo=UTC),
+    )
+    assert summary.collected_this_month_paise == 400
+    assert summary.total_outstanding_paise == 300

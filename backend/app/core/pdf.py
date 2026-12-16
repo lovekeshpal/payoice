@@ -1,6 +1,7 @@
 from pathlib import Path
 from typing import Any
 
+from fastapi.concurrency import run_in_threadpool
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from app.core.money import format_inr_paise
@@ -14,9 +15,13 @@ _env = Environment(
 _env.filters["inr"] = format_inr_paise
 
 
-def render_pdf(template_name: str, context: dict[str, Any]) -> bytes:
-    """Render a Jinja2 HTML template to PDF bytes using WeasyPrint."""
+def _render_sync(template_name: str, context: dict[str, Any]) -> bytes:
     import weasyprint
 
     html = _env.get_template(template_name).render(**context)
     return weasyprint.HTML(string=html).write_pdf()
+
+
+async def render_pdf(template_name: str, context: dict[str, Any]) -> bytes:
+    """Render a Jinja2 HTML template to PDF bytes off the event loop."""
+    return await run_in_threadpool(_render_sync, template_name, context)

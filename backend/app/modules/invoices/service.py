@@ -139,7 +139,8 @@ async def create_invoice(
     await session.commit()
 
     reloaded = await _get_invoice_with_items(session, business_id, invoice.id)
-    assert reloaded is not None
+    if reloaded is None:
+        raise RuntimeError(f"Invoice {invoice.id} disappeared after commit")
     return _to_detail_read(reloaded, amount_paid_paise=0)
 
 
@@ -202,7 +203,8 @@ async def update_invoice(
     recompute_totals = False
 
     if "items" in updates:
-        assert payload.items is not None
+        if payload.items is None:
+            raise ValueError("items cannot be null")
         new_items, line_totals = _build_items(payload.items)
         invoice.items = new_items
         recompute_totals = True
@@ -225,7 +227,8 @@ async def update_invoice(
 
     await session.commit()
     reloaded = await _get_invoice_with_items(session, business_id, invoice.id)
-    assert reloaded is not None
+    if reloaded is None:
+        raise RuntimeError(f"Invoice {invoice.id} disappeared after commit")
     return _to_detail_read(reloaded, amount_paid_paise=0)
 
 
@@ -245,7 +248,8 @@ async def void_invoice(
     invoice.status = "void"
     await session.commit()
     reloaded = await _get_invoice_with_items(session, business_id, invoice.id)
-    assert reloaded is not None
+    if reloaded is None:
+        raise RuntimeError(f"Invoice {invoice.id} disappeared after commit")
     return _to_detail_read(reloaded, amount_paid_paise=0)
 
 
@@ -262,7 +266,7 @@ async def _render_invoice_pdf_bytes(
         )
     )
     detail = _to_detail_read(invoice, int(amount_paid or 0))
-    pdf_bytes = render_pdf(
+    pdf_bytes = await render_pdf(
         "invoice.html",
         {
             "business": business,
@@ -321,7 +325,8 @@ async def create_or_get_invoice_share_link(
 
     business = await session.get(Business, business_id)
     client = await session.get(Client, invoice.client_id)
-    assert business is not None and client is not None
+    if business is None or client is None:
+        raise RuntimeError(f"Business {business_id} or client {invoice.client_id} missing")
 
     return build_share_links(
         public_base_url=get_settings().public_base_url,

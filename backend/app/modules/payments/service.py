@@ -120,7 +120,8 @@ async def _render_payment_pdf_bytes(
     business = await session.get(Business, payment.business_id)
     client = await session.get(Client, payment.client_id)
     invoice = await session.get(Invoice, payment.invoice_id)
-    assert invoice is not None
+    if invoice is None:
+        raise RuntimeError(f"Invoice {payment.invoice_id} missing for payment {payment.id}")
 
     total_paid = await session.scalar(
         select(func.coalesce(func.sum(Payment.amount_paise), 0)).where(
@@ -129,7 +130,7 @@ async def _render_payment_pdf_bytes(
         )
     )
     remaining_balance_paise = invoice.total_paise - int(total_paid or 0)
-    pdf_bytes = render_pdf(
+    pdf_bytes = await render_pdf(
         "receipt.html",
         {
             "business": business,
@@ -182,7 +183,8 @@ async def create_or_get_payment_share_link(
 
     business = await session.get(Business, business_id)
     client = await session.get(Client, payment.client_id)
-    assert business is not None and client is not None
+    if business is None or client is None:
+        raise RuntimeError(f"Business {business_id} or client {payment.client_id} missing")
 
     return build_share_links(
         public_base_url=get_settings().public_base_url,

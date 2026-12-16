@@ -1,3 +1,5 @@
+import asyncio
+
 from httpx import AsyncClient
 
 
@@ -80,6 +82,8 @@ async def test_share_links_whatsapp_public_access_and_revoke(client: AsyncClient
     assert public_inv.status_code == 200
     assert public_inv.headers["content-type"] == "application/pdf"
     assert "inline" in public_inv.headers["content-disposition"]
+    assert public_inv.headers["cache-control"] == "private, no-store"
+    assert public_inv.headers["x-robots-tag"] == "noindex, nofollow"
     assert public_inv.content.startswith(b"%PDF")
 
     # Revoke invoice share -> 404
@@ -93,6 +97,8 @@ async def test_share_links_whatsapp_public_access_and_revoke(client: AsyncClient
     pay_token = pay_share.json()["url"].rsplit("/", 1)[-1]
     public_pay = await client.get(f"/s/r/{pay_token}")
     assert public_pay.status_code == 200
+    assert public_pay.headers["cache-control"] == "private, no-store"
+    assert public_pay.headers["x-robots-tag"] == "noindex, nofollow"
     assert public_pay.content.startswith(b"%PDF")
 
     assert (await client.delete(f"/payments/{pay_id}/share", headers=headers)).status_code == 204
@@ -139,3 +145,17 @@ async def test_pdf_and_share_tenant_isolation(client: AsyncClient) -> None:
     assert (await client.get(f"/payments/{pay_b}/pdf", headers=headers_a)).status_code == 404
     assert (await client.post(f"/payments/{pay_b}/share", headers=headers_a)).status_code == 404
     assert (await client.delete(f"/payments/{pay_b}/share", headers=headers_a)).status_code == 404
+
+
+async def test_pdf_request_and_health_run_concurrently(client: AsyncClient) -> None:
+    headers = await _signup(client, "concurrent-pdf@example.com")
+    inv_id, _ = await _setup_invoice_and_payment(client, headers)
+
+    pdf_res, health_res = await asyncio.gather(
+        client.get(f"/invoices/{inv_id}/pdf", headers=headers),
+        client.get("/health"),
+    )
+    assert pdf_res.status_code == 200
+    assert pdf_res.content.startswith(b"%PDF")
+    assert health_res.status_code == 200
+    assert health_res.json()["status"] == "ok"

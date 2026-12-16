@@ -1,8 +1,10 @@
-from datetime import UTC, date, datetime
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import BigInteger, func, literal, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.modules.clients.models import Client
 from app.modules.invoices.models import Invoice
 from app.modules.ledger.schemas import (
@@ -109,9 +111,16 @@ async def get_business_summary(
     business_id: int,
     *,
     as_of: date | None = None,
+    now_utc: datetime | None = None,
 ) -> BusinessSummaryRead:
     """Compute business-wide receivables and monthly collections using SQL aggregates."""
-    today = as_of or datetime.now(UTC).date()
+    tz = ZoneInfo(get_settings().business_timezone)
+    if as_of is not None:
+        today = as_of
+    elif now_utc is not None:
+        today = now_utc.astimezone(tz).date()
+    else:
+        today = datetime.now(tz).date()
     month_start = today.replace(day=1)
     if today.month == 12:
         next_month_start = date(today.year + 1, 1, 1)

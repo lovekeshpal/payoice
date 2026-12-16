@@ -14,6 +14,12 @@ SessionDep = Annotated[AsyncSession, Depends(get_session)]
 public_share_rate_limiter = SlidingWindowRateLimiter(max_requests=30, window_seconds=60)
 
 
+_SHARE_HEADERS = {
+    "Cache-Control": "private, no-store",
+    "X-Robots-Tag": "noindex, nofollow",
+}
+
+
 @router.get("/i/{token}", dependencies=[Depends(public_share_rate_limiter)])
 async def get_shared_invoice_pdf(token: str, session: SessionDep) -> Response:
     result = await invoice_service.render_invoice_pdf_by_token(session, token)
@@ -23,7 +29,10 @@ async def get_shared_invoice_pdf(token: str, session: SessionDep) -> Response:
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="{number}.pdf"'},
+        headers={
+            "Content-Disposition": f'inline; filename="{number}.pdf"',
+            **_SHARE_HEADERS,
+        },
     )
 
 
@@ -36,5 +45,8 @@ async def get_shared_receipt_pdf(token: str, session: SessionDep) -> Response:
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="{receipt_number}.pdf"'},
+        headers={
+            "Content-Disposition": f'inline; filename="{receipt_number}.pdf"',
+            **_SHARE_HEADERS,
+        },
     )
