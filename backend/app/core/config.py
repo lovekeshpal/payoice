@@ -20,6 +20,11 @@ class Settings(BaseSettings):
     jwt_secret: SecretStr
     anthropic_api_key: SecretStr | None = None
 
+    access_token_minutes: int = 15
+    refresh_token_days: int = 7
+    cookie_secure: bool = False
+    cors_origins: list[str] = ["http://localhost:4200"]
+
 
 @lru_cache
 def get_settings() -> Settings:

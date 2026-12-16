@@ -5,9 +5,13 @@ from app.modules.clients.models import Client
 from app.modules.clients.schemas import ClientCreate, ClientUpdate
 
 
-async def create_client(session: AsyncSession, payload: ClientCreate) -> Client:
-    """Create and persist a new client."""
-    client = Client(**payload.model_dump())
+async def create_client(
+    session: AsyncSession,
+    business_id: int,
+    payload: ClientCreate,
+) -> Client:
+    """Create and persist a new client scoped to the given business."""
+    client = Client(business_id=business_id, **payload.model_dump())
     session.add(client)
     await session.commit()
     await session.refresh(client)
@@ -16,13 +20,14 @@ async def create_client(session: AsyncSession, payload: ClientCreate) -> Client:
 
 async def list_clients(
     session: AsyncSession,
+    business_id: int,
     *,
     limit: int = 20,
     offset: int = 0,
     q: str | None = None,
 ) -> list[Client]:
-    """List clients with pagination and optional case-insensitive name search."""
-    stmt = select(Client).order_by(Client.id)
+    """List a business's clients with pagination and optional case-insensitive name search."""
+    stmt = select(Client).where(Client.business_id == business_id).order_by(Client.id)
     if q:
         stmt = stmt.where(func.lower(Client.name).contains(q.lower(), autoescape=True))
     stmt = stmt.limit(limit).offset(offset)
@@ -30,18 +35,25 @@ async def list_clients(
     return list(result.all())
 
 
-async def get_client(session: AsyncSession, client_id: int) -> Client | None:
-    """Fetch a single client by primary key, or None if missing."""
-    return await session.get(Client, client_id)
+async def get_client(
+    session: AsyncSession,
+    business_id: int,
+    client_id: int,
+) -> Client | None:
+    """Fetch a single client belonging to the given business, or None if missing."""
+    return await session.scalar(
+        select(Client).where(Client.id == client_id, Client.business_id == business_id)
+    )
 
 
 async def update_client(
     session: AsyncSession,
+    business_id: int,
     client_id: int,
     payload: ClientUpdate,
 ) -> Client | None:
-    """Partially update a client, returning None if it does not exist."""
-    client = await session.get(Client, client_id)
+    """Partially update a business's client, returning None if it does not exist."""
+    client = await get_client(session, business_id, client_id)
     if client is None:
         return None
 
@@ -53,9 +65,13 @@ async def update_client(
     return client
 
 
-async def delete_client(session: AsyncSession, client_id: int) -> bool:
-    """Delete a client by primary key; return True if deleted, False if missing."""
-    client = await session.get(Client, client_id)
+async def delete_client(
+    session: AsyncSession,
+    business_id: int,
+    client_id: int,
+) -> bool:
+    """Delete a business's client; return True if deleted, False if missing."""
+    client = await get_client(session, business_id, client_id)
     if client is None:
         return False
 
